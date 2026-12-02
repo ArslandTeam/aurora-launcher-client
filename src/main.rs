@@ -1,8 +1,11 @@
-use iced::{Element, Length, Size, widget::container, window::Settings};
+use iced::{Element, Length, Size, Task, widget::container, window::Settings};
 
 use crate::{
     config::CONFIG,
-    pages::authentication::{AuthenticationMessage, AuthenticationState},
+    pages::{
+        authentication::{AuthenticationMessage, AuthenticationState},
+        server_list::{ServersList, ServersListMessage},
+    },
 };
 mod api;
 mod config;
@@ -11,16 +14,19 @@ mod pages;
 #[derive(Debug, Clone)]
 pub enum Message {
     Authentication(AuthenticationMessage),
+    ServersList(ServersListMessage),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
     Authentication,
+    ServersList,
 }
 
 pub struct App {
     pub current_page: Page,
     pub auth: AuthenticationState,
+    pub servers_list: ServersList,
 }
 
 impl Default for App {
@@ -28,16 +34,34 @@ impl Default for App {
         Self {
             current_page: Page::Authentication,
             auth: AuthenticationState::default(),
+            servers_list: ServersList::default(),
         }
     }
 }
 
 impl App {
-    pub fn update(&mut self, message: Message) {
+    pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Authentication(message) => {
-                self.auth.update(message);
+            Message::Authentication(auth_msg) => {
+                if let AuthenticationMessage::LoginSuccess(user_data) = &auth_msg {
+                    self.current_page = Page::ServersList;
+
+                    let auth_task = self.auth.update(auth_msg).map(Message::Authentication);
+                    let servers_task = self
+                        .servers_list
+                        .update(ServersListMessage::GetServersList)
+                        .map(Message::ServersList);
+
+                    return Task::batch([auth_task, servers_task]);
+                }
+
+                self.auth.update(auth_msg).map(Message::Authentication)
             }
+
+            Message::ServersList(servers_msg) => self
+                .servers_list
+                .update(servers_msg)
+                .map(Message::ServersList),
         }
     }
 
@@ -47,6 +71,8 @@ impl App {
                 crate::pages::authentication::AuthenticationState::view(&self.auth)
                     .map(Message::Authentication)
             }
+            Page::ServersList => crate::pages::server_list::ServersList::view(&self.servers_list)
+                .map(Message::ServersList),
         };
 
         container(content)
@@ -58,7 +84,6 @@ impl App {
 
 fn main() -> iced::Result {
     iced::application(App::default, App::update, App::view)
-        // TODO создать функцию для чтения конфига
         .settings(iced::Settings {
             id: Some(CONFIG.app_settings.id.clone()),
             ..Default::default()
