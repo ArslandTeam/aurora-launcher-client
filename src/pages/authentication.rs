@@ -10,6 +10,7 @@ use crate::api::grpc::{API, api::AuthResponse};
 pub struct AuthenticationState {
     pub username: String,
     pub password: String,
+    pub sumbit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -35,6 +36,11 @@ impl AuthenticationState {
             }
 
             AuthenticationMessage::Login => {
+                if self.sumbit {
+                    return Task::none();
+                }
+
+                self.sumbit = true;
                 let login = self.username.clone();
                 let password = self.password.clone();
 
@@ -56,38 +62,44 @@ impl AuthenticationState {
                 )
             }
 
-            AuthenticationMessage::LoginSuccess(_data) => Task::none(),
+            AuthenticationMessage::LoginSuccess(_data) => {
+                self.sumbit = false;
+                Task::none()
+            }
 
-            AuthenticationMessage::LoginFailed(_err) => Task::none(),
+            AuthenticationMessage::LoginFailed(_err) => {
+                self.sumbit = false;
+                Task::none()
+            }
         }
     }
 
     pub fn view(state: &AuthenticationState) -> Element<'_, AuthenticationMessage> {
-        let username = text_input("Имя пользователя", &state.username)
+        let username = text_input("Логин", &state.username)
             .on_input(AuthenticationMessage::UsernameChanged)
-            .padding(10);
+            .padding(10)
+            .style(|theme: &Theme, status| {
+                let mut style = text_input::default(theme, status);
+                style.border.radius = 17.0.into();
+                style
+            });
 
         let password = text_input("Пароль", &state.password)
             .secure(true)
             .on_input(AuthenticationMessage::PasswordChanged)
-            .padding(10);
+            .padding(10)
+            .style(|theme: &Theme, status| {
+                let mut style = text_input::default(theme, status);
+                style.border.radius = 17.0.into();
+                style
+            });
 
-        // let login_button = button(text(if state.is_loading {
-        //     "Вход..."
-        // } else {
-        //     "Войти"
-        // }))
-        // .on_press_maybe((!state.is_loading).then_some(AuthenticationMessage::Login))
-        // .padding(10);
-        //
         let login_button = button(text("Вход").center())
-            .on_press(AuthenticationMessage::Login)
-            .style(|theme: &Theme, status| button::Style {
-                border: Border {
-                    radius: 17.0.into(),
-                    ..Default::default()
-                },
-                ..button::primary(theme, status)
+            .on_press_maybe((!state.sumbit).then_some(AuthenticationMessage::Login))
+            .style(|theme: &Theme, status| {
+                let mut style = button::primary(theme, status);
+                style.border.radius = 17.0.into();
+                style
             })
             .width(194)
             .height(35);

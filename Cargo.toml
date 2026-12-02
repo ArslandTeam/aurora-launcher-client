@@ -4,13 +4,17 @@ version = "0.0.1"
 edition = "2024"
 
 [dependencies]
-iced = { version = "0.14.0", features = ["hot", "image", "tokio"] }
+iced = { version = "0.14.0", features = ["hot", "image", "tokio", "wgpu"] }
+iced_mc_skin = "0.1.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 prost = "0.14.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tonic = { version = "0.14.9", features = ["tls-ring", "tls-native-roots"] }
 tonic-prost = "0.14.9"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [build-dependencies]
 tonic-prost-build = "0.14.9"
