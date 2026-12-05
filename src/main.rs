@@ -7,10 +7,13 @@ use crate::{
         server_list::{ServersList, ServersListMessage},
         server_panel::{ServerPanel, ServerPanelMessage},
     },
+    storage::init_dir,
 };
 mod api;
 mod config;
+mod downloader;
 mod pages;
+mod storage;
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -111,6 +114,7 @@ impl App {
 }
 
 fn main() -> iced::Result {
+    init_dir();
     iced::application(App::default, App::update, App::view)
         .settings(iced::Settings {
             id: Some(CONFIG.app_settings.id.clone()),

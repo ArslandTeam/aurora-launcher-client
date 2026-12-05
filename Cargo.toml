@@ -4,10 +4,11 @@ version = "0.0.1"
 edition = "2024"
 
 [dependencies]
-iced = { version = "0.14.0", features = ["hot", "image", "tokio", "wgpu"] }
+iced = { version = "0.14.0", features = ["hot", "image", "sipper", "tokio", "wgpu"] }
 iced_mc_skin = "0.1.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 prost = "0.14.6"
+reqwest = { version = "0.13.5", features = ["json", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
