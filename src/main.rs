@@ -5,6 +5,7 @@ use crate::{
     pages::{
         authentication::{AuthenticationMessage, AuthenticationState},
         server_list::{ServersList, ServersListMessage},
+        server_panel::{ServerPanel, ServerPanelMessage},
     },
 };
 mod api;
@@ -15,18 +16,21 @@ mod pages;
 pub enum Message {
     Authentication(AuthenticationMessage),
     ServersList(ServersListMessage),
+    ServerPanel(ServerPanelMessage),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
     Authentication,
     ServersList,
+    ServerPanel,
 }
 
 pub struct App {
     pub current_page: Page,
     pub auth: AuthenticationState,
     pub servers_list: ServersList,
+    pub server_panel: Option<ServerPanel>,
 }
 
 impl Default for App {
@@ -35,6 +39,7 @@ impl Default for App {
             current_page: Page::Authentication,
             auth: AuthenticationState::default(),
             servers_list: ServersList::default(),
+            server_panel: None,
         }
     }
 }
@@ -58,6 +63,22 @@ impl App {
                 self.auth.update(auth_msg).map(Message::Authentication)
             }
 
+            Message::ServersList(ServersListMessage::SelectServer(profile_uuid)) => {
+                let (panel, task) = ServerPanel::default(profile_uuid);
+                self.server_panel = Some(panel);
+                self.current_page = Page::ServerPanel;
+
+                task.map(Message::ServerPanel)
+            }
+
+            Message::ServerPanel(panel_msg) => {
+                if let Some(panel) = &mut self.server_panel {
+                    panel.update(panel_msg).map(Message::ServerPanel)
+                } else {
+                    Task::none()
+                }
+            }
+
             Message::ServersList(servers_msg) => self
                 .servers_list
                 .update(servers_msg)
@@ -73,6 +94,13 @@ impl App {
             }
             Page::ServersList => crate::pages::server_list::ServersList::view(&self.servers_list)
                 .map(Message::ServersList),
+            Page::ServerPanel => {
+                if let Some(panel) = &self.server_panel {
+                    ServerPanel::view(panel).map(Message::ServerPanel)
+                } else {
+                    ServersList::view(&self.servers_list).map(Message::ServersList)
+                }
+            }
         };
 
         container(content)

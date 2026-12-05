@@ -1,5 +1,5 @@
 use iced::{
-    Border, Element, Length, Task, Theme,
+    Element, Length, Task, Theme,
     alignment::Horizontal,
     widget::{button, column, container, text, text_input},
 };

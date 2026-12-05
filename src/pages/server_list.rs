@@ -1,6 +1,6 @@
 use iced::{
-    Alignment, Element, Length, Task,
-    widget::{Column, column, container, row, text},
+    Element, Length, Task,
+    widget::{button, column, container, row, scrollable, space, text},
 };
 use iced_mc_skin::{AnimationMode, ArmVariant, SkinProgram};
 
@@ -8,7 +8,7 @@ use crate::api::grpc::{API, api::ServersResponse};
 
 // #[derive()]
 pub struct ServersList {
-    data: ServersResponse,
+    servers_list: ServersResponse,
     skin: SkinProgram,
 }
 
@@ -17,6 +17,7 @@ pub enum ServersListMessage {
     GetServersList,
     Success(ServersResponse),
     Failed(String),
+    SelectServer(String),
 }
 
 impl ServersList {
@@ -28,7 +29,7 @@ impl ServersList {
         skin.set_skin(img.into_raw());
 
         Self {
-            data: ServersResponse::default(),
+            servers_list: ServersResponse::default(),
             skin,
         }
     }
@@ -49,31 +50,37 @@ impl ServersList {
                     Err(err) => ServersListMessage::Failed(err),
                 },
             ),
-            ServersListMessage::Success(_data) => Task::none(),
+            ServersListMessage::Success(data) => {
+                self.servers_list = data;
+                Task::none()
+            }
             ServersListMessage::Failed(_err) => Task::none(),
+            ServersListMessage::SelectServer(_) => Task::none(),
         }
     }
 
     pub fn view(state: &ServersList) -> Element<'_, ServersListMessage> {
-        let children: Vec<Element<'_, ServersListMessage>> = state
-            .data
+        let servers_buttons: Vec<Element<'_, ServersListMessage>> = state
+            .servers_list
             .servers
             .iter()
-            .map(|element| {
-                text(
-                    element
-                        .server_info
-                        .as_ref()
-                        .map(|item| item.title.as_str())
-                        .unwrap_or(""),
+            .filter_map(|server| {
+                let info = server.server_info.as_ref()?;
+                Some(
+                    button(text(&info.title))
+                        .on_press(ServersListMessage::SelectServer(
+                            server.profile_uuid.clone(),
+                        ))
+                        .into(),
                 )
-                .into()
             })
             .collect();
 
-        let servers_column = Column::with_children(children)
-            .spacing(10)
-            .width(Length::FillPortion(2));
+        let servers_list = column(servers_buttons).spacing(10);
+
+        let scroll_bar_server = scrollable(servers_list).direction(
+            scrollable::Direction::Vertical(scrollable::Scrollbar::new().scroller_width(100)),
+        );
 
         let skin_widget = state
             .skin
@@ -81,10 +88,7 @@ impl ServersList {
             .width(Length::Fixed(240.0))
             .height(Length::Fixed(360.0));
 
-        let layout = row![skin_widget, servers_column]
-            .spacing(30)
-            .padding(20)
-            .align_y(Alignment::Center);
+        let layout = row![skin_widget, space::horizontal(), scroll_bar_server];
 
         container(layout).center(Length::Fill).into()
     }
