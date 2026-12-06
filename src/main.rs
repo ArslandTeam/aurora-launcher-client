@@ -51,7 +51,7 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Authentication(auth_msg) => {
-                if let AuthenticationMessage::LoginSuccess(user_data) = &auth_msg {
+                if let AuthenticationMessage::LoginSuccess(_) = &auth_msg {
                     self.current_page = Page::ServersList;
 
                     let auth_task = self.auth.update(auth_msg).map(Message::Authentication);

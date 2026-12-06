@@ -1,5 +1,7 @@
-use crate::api::grpc::{API, api::ProfileResponse};
-use crate::downloader::{self, Error as DownloadError, Progress};
+use crate::{
+    api::grpc::{API, api::ProfileResponse},
+    downloader::{self, Progress},
+};
 use iced::{
     Element, Length, Task,
     widget::{button, column, container, progress_bar, text},
@@ -16,7 +18,7 @@ pub enum ServerPanelMessage {
     GetProfile,
     Download,
     DownloadProgress(Progress),
-    DownloadFinished(Result<(), DownloadError>),
+    DownloadFinished(Result<(), String>),
     Success(ProfileResponse),
     Failed(String),
 }
@@ -57,7 +59,7 @@ impl ServerPanel {
                 Task::sip(
                     downloader::download_assets(index),
                     ServerPanelMessage::DownloadProgress,
-                    ServerPanelMessage::DownloadFinished,
+                    |res| ServerPanelMessage::DownloadFinished(res.map_err(|e| e.to_string())),
                 )
             }
             ServerPanelMessage::DownloadProgress(progress) => {
@@ -69,7 +71,6 @@ impl ServerPanel {
                 self.download_progress = None;
                 Task::none()
             }
-
             ServerPanelMessage::Success(data) => {
                 self.profile = data;
                 Task::none()
@@ -92,7 +93,7 @@ impl ServerPanel {
                 .into()
         };
 
-        let content = column![text!("{}", state.profile_uuid), download_control,].spacing(15);
+        let content = column![text!("{}", state.profile_uuid), download_control].spacing(15);
 
         container(content).center(Length::Fill).into()
     }

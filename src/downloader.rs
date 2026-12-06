@@ -1,54 +1,128 @@
-use iced::futures::StreamExt;
+use iced::futures::TryStreamExt;
+use iced::futures::{StreamExt, stream};
 use iced::task::{Sipper, Straw, sipper};
-use std::path::Path;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::error::Error;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 
 use crate::config::CONFIG;
 use crate::storage::Storage;
 
-fn download(url: impl AsRef<str>, save_path: impl AsRef<Path>) -> impl Straw<(), Progress, Error> {
+fn download<I>(items: I) -> impl Straw<(), Progress, Box<dyn std::error::Error + Send + Sync>>
+where
+    I: IntoIterator<Item = DownloadItem>,
+{
+    let items: Vec<DownloadItem> = items.into_iter().collect();
+
     sipper(async move |mut progress| {
-        let response = reqwest::get(url.as_ref()).await?;
-        let total = response.content_length().ok_or(Error::NoContentLength)?;
-
         let _ = progress.send(Progress { percent: 0.0 }).await;
+        if items.is_empty() {
+            let _ = progress.send(Progress { percent: 100.0 }).await;
+            return Ok(());
+        }
 
-        let mut file = File::create(&save_path).await?;
-        let mut byte_stream = response.bytes_stream();
-        let mut downloaded = 0;
+        let client = reqwest::Client::new();
 
-        while let Some(next_bytes) = byte_stream.next().await {
-            let bytes = next_bytes?;
-            file.write_all(&bytes).await?;
-            downloaded += bytes.len();
+        let mut total_bytes = 0u64;
+        for item in &items {
+            total_bytes += match item.size {
+                Some(s) => s,
+                None => client
+                    .head(&item.url)
+                    .send()
+                    .await?
+                    .content_length()
+                    .ok_or("")?,
+            };
+        }
 
+        let downloaded = Arc::new(AtomicU64::new(0));
+        let mut tasks = stream::iter(items)
+            .map(|item| {
+                let client = client.clone();
+                let downloaded = downloaded.clone();
+                async move {
+                    if let Some(parent) = item.path.parent() {
+                        tokio::fs::create_dir_all(parent).await?;
+                    }
+                    let resp = client.get(&item.url).send().await?.error_for_status()?;
+                    let mut file = File::create(&item.path).await?;
+                    let mut bytes_stream = resp.bytes_stream();
+
+                    while let Some(chunk) = bytes_stream.next().await {
+                        let bytes = chunk?;
+                        file.write_all(&bytes).await?;
+                        downloaded.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                    }
+                    file.flush().await?;
+                    Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                }
+            })
+            .buffer_unordered(3);
+
+        while let Some(()) = tasks.try_next().await? {
+            let current = downloaded.load(Ordering::Relaxed);
             let _ = progress
                 .send(Progress {
-                    percent: 100.0 * downloaded as f32 / total as f32,
+                    percent: 100.0 * current as f32 / total_bytes as f32,
                 })
                 .await;
         }
 
-        file.flush().await?;
         Ok(())
     })
 }
-// Реализовать stream
-pub fn download_assets(assets_index: impl Into<String>) -> impl Straw<(), Progress, Error> {
+
+pub fn download_assets(
+    assets_index: impl Into<String>,
+) -> impl Straw<(), Progress, Box<dyn std::error::Error + Send + Sync>> {
     let assets_index = assets_index.into();
-    let url = format!(
+    let storage = Storage::default();
+
+    let index_url = format!(
         "{}/files/assets/indexes/{}.json",
         CONFIG.api.web, assets_index
     );
-    let dir = Storage::default().assets_path.join("indexes");
-    let path = dir.join(format!("{}.json", assets_index));
+    let index_path = storage
+        .assets_path
+        .join("indexes")
+        .join(format!("{}.json", assets_index));
+    let objects_dir = storage.assets_path.join("objects");
 
     sipper(async move |progress| {
-        tokio::fs::create_dir_all(&dir).await?;
+        download(DownloadItem {
+            url: index_url,
+            path: index_path.clone(),
+            size: None,
+        })
+        .run(&progress)
+        .await?;
 
-        download(url, path).run(&progress).await
+        let json_bytes = tokio::fs::read(&index_path).await?;
+        let index: AssetIndex = serde_json::from_slice(&json_bytes)?;
+
+        let items = index
+            .objects
+            .into_values()
+            .map(|obj| {
+                let prefix = &obj.hash[..2];
+                DownloadItem {
+                    url: format!(
+                        "{}/files/assets/objects/{}/{}",
+                        CONFIG.api.web, prefix, obj.hash
+                    ),
+                    path: objects_dir.join(prefix).join(&obj.hash),
+                    size: Some(obj.size),
+                }
+            })
+            .collect::<Vec<_>>();
+
+        download(items).run(&progress).await
     })
 }
 
@@ -57,21 +131,28 @@ pub struct Progress {
     pub percent: f32,
 }
 
-#[derive(Debug, Clone)]
-pub enum Error {
-    RequestFailed(Arc<reqwest::Error>),
-    IoFailed(Arc<std::io::Error>),
-    NoContentLength,
-}
+impl IntoIterator for DownloadItem {
+    type Item = DownloadItem;
+    type IntoIter = std::iter::Once<DownloadItem>;
 
-impl From<reqwest::Error> for Error {
-    fn from(error: reqwest::Error) -> Self {
-        Error::RequestFailed(Arc::new(error))
+    fn into_iter(self) -> Self::IntoIter {
+        std::iter::once(self)
     }
 }
 
-impl From<std::io::Error> for Error {
-    fn from(error: std::io::Error) -> Self {
-        Error::IoFailed(Arc::new(error))
-    }
+pub struct DownloadItem {
+    pub url: String,
+    pub path: PathBuf,
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AssetIndex {
+    objects: HashMap<String, AssetObject>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AssetObject {
+    hash: String,
+    size: u64,
 }
