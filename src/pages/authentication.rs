@@ -4,29 +4,32 @@ use iced::{
     widget::{button, column, container, text, text_input},
 };
 
-use crate::api::grpc::{API, api::AuthResponse};
+use crate::{
+    api::grpc::{API, api::AuthResponse},
+    config::CONFIG,
+};
 
 #[derive(Debug, Default)]
 pub struct AuthenticationState {
-    pub username: String,
+    pub login: String,
     pub password: String,
     pub sumbit: bool,
 }
 
 #[derive(Debug, Clone)]
 pub enum AuthenticationMessage {
-    UsernameChanged(String),
+    LoginChanged(String),
     PasswordChanged(String),
-    Login,
-    LoginSuccess(AuthResponse),
-    LoginFailed(String),
+    Sumbit,
+    Success(AuthResponse),
+    Failed(String),
 }
 
 impl AuthenticationState {
     pub fn update(&mut self, message: AuthenticationMessage) -> Task<AuthenticationMessage> {
         match message {
-            AuthenticationMessage::UsernameChanged(value) => {
-                self.username = value;
+            AuthenticationMessage::LoginChanged(value) => {
+                self.login = value;
                 Task::none()
             }
 
@@ -35,14 +38,19 @@ impl AuthenticationState {
                 Task::none()
             }
 
-            AuthenticationMessage::Login => {
+            AuthenticationMessage::Sumbit => {
                 if self.sumbit {
                     return Task::none();
                 }
 
-                self.sumbit = true;
-                let login = self.username.clone();
+                let login = self.login.clone();
                 let password = self.password.clone();
+
+                if login.is_empty() {
+                    return Task::none();
+                }
+
+                self.sumbit = true;
 
                 Task::perform(
                     async move {
@@ -56,18 +64,18 @@ impl AuthenticationState {
                         Ok(response)
                     },
                     |result| match result {
-                        Ok(data) => AuthenticationMessage::LoginSuccess(data),
-                        Err(err) => AuthenticationMessage::LoginFailed(err),
+                        Ok(data) => AuthenticationMessage::Success(data),
+                        Err(err) => AuthenticationMessage::Failed(err),
                     },
                 )
             }
 
-            AuthenticationMessage::LoginSuccess(_data) => {
+            AuthenticationMessage::Success(_data) => {
                 self.sumbit = false;
                 Task::none()
             }
 
-            AuthenticationMessage::LoginFailed(_err) => {
+            AuthenticationMessage::Failed(_err) => {
                 self.sumbit = false;
                 Task::none()
             }
@@ -75,9 +83,10 @@ impl AuthenticationState {
     }
 
     pub fn view(state: &AuthenticationState) -> Element<'_, AuthenticationMessage> {
-        let username = text_input("Логин", &state.username)
-            .on_input(AuthenticationMessage::UsernameChanged)
-            .padding(10)
+        let login = text_input("Логин", &state.login)
+            .on_input(AuthenticationMessage::LoginChanged)
+            .width(194)
+            .align_x(Horizontal::Center)
             .style(|theme: &Theme, status| {
                 let mut style = text_input::default(theme, status);
                 style.border.radius = 17.0.into();
@@ -87,15 +96,16 @@ impl AuthenticationState {
         let password = text_input("Пароль", &state.password)
             .secure(true)
             .on_input(AuthenticationMessage::PasswordChanged)
-            .padding(10)
+            .width(194)
+            .align_x(Horizontal::Center)
             .style(|theme: &Theme, status| {
                 let mut style = text_input::default(theme, status);
                 style.border.radius = 17.0.into();
                 style
             });
 
-        let login_button = button(text("Вход").center())
-            .on_press_maybe((!state.sumbit).then_some(AuthenticationMessage::Login))
+        let sumbit_button = button(text("Вход").center())
+            .on_press_maybe((!state.sumbit).then_some(AuthenticationMessage::Sumbit))
             .style(|theme: &Theme, status| {
                 let mut style = button::primary(theme, status);
                 style.border.radius = 17.0.into();
@@ -105,10 +115,10 @@ impl AuthenticationState {
             .height(35);
 
         let content = column![
-            text!("Авторизация").size(32),
-            username,
+            text!("{}", CONFIG.app_settings.pretty_name).size(32),
+            login,
             password,
-            login_button,
+            sumbit_button,
         ]
         .spacing(15)
         .width(Length::Fixed(300.0))

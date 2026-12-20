@@ -1,4 +1,5 @@
 use iced::{Element, Length, Size, Task, widget::container, window::Settings};
+use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::{
     config::CONFIG,
@@ -7,7 +8,7 @@ use crate::{
         server_list::{ServersList, ServersListMessage},
         server_panel::{ServerPanel, ServerPanelMessage},
     },
-    storage::init_dir,
+    storage::Storage,
 };
 mod api;
 mod config;
@@ -51,7 +52,7 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Authentication(auth_msg) => {
-                if let AuthenticationMessage::LoginSuccess(_) = &auth_msg {
+                if let AuthenticationMessage::Success(_) = &auth_msg {
                     self.current_page = Page::ServersList;
 
                     let auth_task = self.auth.update(auth_msg).map(Message::Authentication);
@@ -114,7 +115,12 @@ impl App {
 }
 
 fn main() -> iced::Result {
-    init_dir();
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,iced=warn".into()))
+        .with(fmt::layer().compact())
+        .init();
+
+    Storage::init_dir();
     iced::application(App::default, App::update, App::view)
         .settings(iced::Settings {
             id: Some(CONFIG.app_settings.id.clone()),

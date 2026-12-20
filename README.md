@@ -1,6 +1,6 @@
 TODO:
 ------
-- [ ] add stream download files
+- [x] add stream download files
 - [ ] add log helper
 - [ ] add support type platform os
 - [ ] add start game

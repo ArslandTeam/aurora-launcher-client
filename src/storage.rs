@@ -10,6 +10,7 @@ pub struct Storage {
     pub java_path: PathBuf,
     pub libraries_path: PathBuf,
     pub assets_path: PathBuf,
+    pub clients: PathBuf,
 }
 
 impl Storage {
@@ -20,12 +21,11 @@ impl Storage {
             java_path: app_dir.join("java"),
             libraries_path: app_dir.join("libraries"),
             assets_path: app_dir.join("assets"),
+            clients: app_dir.join("clients"),
         }
     }
-}
 
-pub fn init_dir() {
-    let home_dir = env::home_dir().unwrap();
-    let path = std::path::PathBuf::from(home_dir).join(&CONFIG.app_settings.home_dir);
-    fs::create_dir_all(path).unwrap();
+    pub fn init_dir() {
+        fs::create_dir_all(Self::default().app_dir).unwrap();
+    }
 }

@@ -47,17 +47,27 @@ impl ServerPanel {
                     Ok(response)
                 },
                 |result| match result {
-                    Ok(data) => ServerPanelMessage::Success(data),
+                    Ok(data) => {
+                        tracing::debug!("{:#?}", data);
+                        ServerPanelMessage::Success(data)
+                    }
                     Err(err) => ServerPanelMessage::Failed(err),
                 },
             ),
 
             ServerPanelMessage::Download => {
                 self.download_progress = Some(0.0);
-                let index = self.profile.asset_index.clone();
+                let assets_index = self.profile.asset_index.clone();
+                let libraries = self.profile.libraries.clone();
+                let client_dir = self.profile.client_dir.clone();
 
+                // Task::sip(
+                //     downloader::download_assets(index),
+                //     ServerPanelMessage::DownloadProgress,
+                //     |res| ServerPanelMessage::DownloadFinished(res.map_err(|e| e.to_string())),
+                // );
                 Task::sip(
-                    downloader::download_assets(index),
+                    downloader::updater(assets_index, libraries, client_dir),
                     ServerPanelMessage::DownloadProgress,
                     |res| ServerPanelMessage::DownloadFinished(res.map_err(|e| e.to_string())),
                 )
@@ -67,7 +77,7 @@ impl ServerPanel {
                 Task::none()
             }
 
-            ServerPanelMessage::DownloadFinished(result) => {
+            ServerPanelMessage::DownloadFinished(_result) => {
                 self.download_progress = None;
                 Task::none()
             }
@@ -75,7 +85,7 @@ impl ServerPanel {
                 self.profile = data;
                 Task::none()
             }
-            ServerPanelMessage::Failed(err) => Task::none(),
+            ServerPanelMessage::Failed(_err) => Task::none(),
         }
     }
 

@@ -19,6 +19,7 @@ pub struct Api {
 #[derive(Deserialize)]
 pub struct AppSettings {
     pub id: String,
+    pub pretty_name: String,
     pub home_dir: String,
     pub window_settings: WindowSettings,
 }
