@@ -11,6 +11,7 @@ use crate::{
     storage::Storage,
 };
 mod api;
+mod autlibinjector;
 mod config;
 mod downloader;
 mod pages;

@@ -1,6 +1,6 @@
 use crate::{
     api::grpc::{API, api::ProfileResponse},
-    downloader::{self, Progress},
+    downloader::{Progress, updater},
 };
 use iced::{
     Element, Length, Task,
@@ -10,7 +10,7 @@ use iced::{
 pub struct ServerPanel {
     profile_uuid: String,
     profile: ProfileResponse,
-    download_progress: Option<f32>,
+    download_progress: Option<Progress>,
 }
 
 #[derive(Debug, Clone)]
@@ -56,28 +56,30 @@ impl ServerPanel {
             ),
 
             ServerPanelMessage::Download => {
-                self.download_progress = Some(0.0);
+                self.download_progress = Some(Progress { percent: 0.0 });
+
                 let assets_index = self.profile.asset_index.clone();
                 let libraries = self.profile.libraries.clone();
                 let client_dir = self.profile.client_dir.clone();
 
-                // Task::sip(
-                //     downloader::download_assets(index),
-                //     ServerPanelMessage::DownloadProgress,
-                //     |res| ServerPanelMessage::DownloadFinished(res.map_err(|e| e.to_string())),
-                // );
                 Task::sip(
-                    downloader::updater(assets_index, libraries, client_dir),
+                    updater(assets_index, libraries, client_dir),
                     ServerPanelMessage::DownloadProgress,
-                    |res| ServerPanelMessage::DownloadFinished(res.map_err(|e| e.to_string())),
+                    |res| {
+                        ServerPanelMessage::DownloadFinished(res.map_err(|e| e.to_string())
+                        )
+                    },
                 )
             }
             ServerPanelMessage::DownloadProgress(progress) => {
-                self.download_progress = Some(progress.percent);
+                self.download_progress = Some(progress);
                 Task::none()
             }
-
-            ServerPanelMessage::DownloadFinished(_result) => {
+            ServerPanelMessage::DownloadFinished(result) => {
+                match &result {
+                    Ok(()) => tracing::info!("Download finished"),
+                    Err(err) => tracing::error!("Download failed: {err}"),
+                }
                 self.download_progress = None;
                 Task::none()
             }
@@ -90,18 +92,19 @@ impl ServerPanel {
     }
 
     pub fn view(state: &ServerPanel) -> Element<'_, ServerPanelMessage> {
-        let download_control: Element<_> = if let Some(percent) = state.download_progress {
-            column![
-                progress_bar(0.0..=100.0, percent),
-                text(format!("Скачивание: {:.1}%", percent))
-            ]
-            .spacing(5)
-            .into()
-        } else {
-            button("Скачать")
-                .on_press(ServerPanelMessage::Download)
+        let download_control: Element<'_, ServerPanelMessage> =
+            if let Some(progress) = &state.download_progress {
+                column![
+                    progress_bar(0.0..=1.0, progress.percent),
+                    text(format!("Скачивание: {:.1}%", progress.percent * 100.0))
+                ]
+                .spacing(5)
                 .into()
-        };
+            } else {
+                button("Скачать")
+                    .on_press(ServerPanelMessage::Download)
+                    .into()
+            };
 
         let content = column![text!("{}", state.profile_uuid), download_control].spacing(15);
 
